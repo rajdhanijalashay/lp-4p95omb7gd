@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marusthali — animation preview</title>
+<style>
+  html,body{margin:0;background:#1b0b05;color:#f6dcc0;font:14px/1.4 system-ui,sans-serif}
+  .wrap{max-width:1200px;margin:0 auto;padding:16px}
+  canvas{width:100%;height:auto;display:block;box-shadow:0 10px 40px #000a}
+  .bar{display:flex;gap:12px;align-items:center;margin-top:10px}
+  input[type=range]{flex:1}
+  button{background:#7b1a17;color:#ffe7c7;border:0;border-radius:6px;padding:8px 14px;font-weight:600;cursor:pointer}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <canvas id="c"></canvas>
+  <div class="bar">
+    <button id="play">Pause</button>
+    <input id="seek" type="range" min="0" max="23" step="0.01" value="0">
+    <span id="time">0.00s</span>
+  </div>
+</div>
+<script type="module">
+import { createScene, LOOP } from './scene.js';
+const scene = createScene(document.getElementById('c'), { scale: 1 });
+const seek = document.getElementById('seek'), tl = document.getElementById('time'), btn = document.getElementById('play');
+const q = new URLSearchParams(location.search);
+let t = parseFloat(q.get('t') || '0'), playing = !q.has('t'), last = performance.now();
+btn.onclick = () => { playing = !playing; btn.textContent = playing ? 'Pause' : 'Play'; };
+seek.oninput = () => { t = parseFloat(seek.value); scene.reset(); };
+window.__scene = scene; window.__setT = (v) => { t = v; scene.reset(); };
+// warm particles when jumping to a time
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (playing) t = (t + dt) % LOOP;
+  scene.render(t, playing ? dt : 0);
+  seek.value = t; tl.textContent = t.toFixed(2) + 's';
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
