@@ -16,23 +16,24 @@ async function loadContent() {
 }
 
 async function proceduralSource() {
-  const { createScene, W, H, LOOP } = await import('./scene.js');
+  const { createScene } = await import('./scene.js');
+  const { buildStage } = await import('./stage3d.js');
   const { createAudio } = await import('./audio.js');
   const audio = createAudio();
   const scale = q.get('q') === 'hi' ? 1 : q.get('q') === 'lo' ? 0.6 : mobile ? 0.8 : 1;
-  const paint = document.createElement('canvas');
-  const scene2d = createScene(paint, { scale });
-  scene2d.render(0, 0, { still: true });
+  const scene2d = createScene(document.createElement('canvas'), { scale, layered: true });
   scene2d.on((e, d) => audio.event(e, d));
-  let t = 0, tex, active = false;
+  let t = q.has('t0') ? parseFloat(q.get('t0')) : 0, stage, active = false;
   return {
-    aspect: W / H,
-    makeTexture() { tex = new THREE.CanvasTexture(paint); return tex; },
+    build(anchorGroup) { stage = buildStage(scene2d, anchorGroup); stage.update(0, 0, { position: { x: 0, y: 0, z: 1.5 } }); },
+    setOpacity(o) { stage.setOpacity(o); },
     enableSound() { audio.unlock(); audio.setActive(active); },
-    restart() { t = 0; scene2d.reset(); scene2d.render(0, 0, { still: true }); if (tex) tex.needsUpdate = true; },
+    restart() { t = q.has('t0') ? parseFloat(q.get('t0')) : 0; scene2d.reset(); }, // ?t0= dev jump
     found() { active = true; audio.setActive(true); },
     lost() { active = false; audio.setActive(false); },
-    tick(dt) { t += dt; if (t >= LOOP) t -= LOOP; scene2d.render(t, dt); tex.needsUpdate = true; },
+    tick(dt, camera) { t += dt; if (t >= scene2d.LOOP) t -= scene2d.LOOP; stage.update(t, dt, camera); },
+    idle(camera) { stage.update(t, 0, camera); },
+    tap(ndc, camera) { if (stage.hit(ndc, camera)) scene2d.poke(t); },
     toggleSound() { audio.unlock(); return audio.toggle(); },
   };
 }
@@ -45,8 +46,15 @@ async function videoSource(cfg) {
   // muted autoplay needs no tap; sound is enabled by the first tap anywhere
   let soundOn = false, playing = false;
   return {
-    aspect: v.videoWidth / v.videoHeight,
-    makeTexture() { return new THREE.VideoTexture(v); },
+    build(anchorGroup) {
+      const tex = new THREE.VideoTexture(v);
+      tex.colorSpace = THREE.SRGBColorSpace; tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false;
+      this.mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0, toneMapped: false });
+      // exact fit over the print, nothing outside
+      anchorGroup.add(new THREE.Mesh(new THREE.PlaneGeometry(1, v.videoHeight / v.videoWidth), this.mat));
+    },
+    setOpacity(o) { this.mat.opacity = o; },
+    idle() {}, tap() {},
     enableSound() {
       soundOn = true; v.muted = false;
       if (!playing) { const p = v.play(); if (p) p.then(() => { if (!playing) { v.pause(); v.currentTime = 0; } }, () => {}); }
@@ -76,16 +84,8 @@ async function start() {
   });
   const { renderer, scene, camera } = mindar;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-
-  const tex = src.makeTexture();
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false;
-  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0, toneMapped: false });
-  // MindAR anchor space: the target is 1 unit wide, centred on the origin -> exact fit, nothing outside
-  const plane = new THREE.Mesh(new THREE.PlaneGeometry(1, 1 / src.aspect), mat);
   const anchor = mindar.addAnchor(0);
-  anchor.group.add(plane);
+  src.build(anchor.group);
 
   let tracking = false, lostAt = -1e9, fade = 0;
   const clock = new THREE.Clock();
@@ -116,15 +116,22 @@ async function start() {
   // first tap anywhere turns the sound on (browsers block autoplay with sound)
   const firstTap = () => { src.enableSound(); $('sound').style.display = 'none'; $('mute').textContent = '🔊'; };
   window.addEventListener('pointerdown', firstTap, { once: true, capture: true });
+  // tap the dancer and she twirls for you
+  renderer.domElement.style.pointerEvents = 'auto';
+  window.addEventListener('pointerdown', (ev) => {
+    if (!tracking || ev.target.closest('#hud')) return;
+    const r = renderer.domElement.getBoundingClientRect();
+    src.tap(new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1), camera);
+  });
 
   const ghost = q.has('ghost') ? parseFloat(q.get('ghost')) : 1; // ?ghost=0.5: dev alignment check
   renderer.setAnimationLoop(() => {
     const dt = Math.min(clock.getDelta(), 0.1);
     if (tracking) {
       fade = Math.min(1, fade + dt / 0.45);
-      mat.opacity = fade * fade * (3 - 2 * fade) * ghost;
+      src.setOpacity(fade * fade * (3 - 2 * fade) * ghost);
       // hold the still painting while the overlay fades in, then it comes alive
-      if (fade >= 1) src.tick(dt);
+      if (fade >= 1) src.tick(dt, camera); else src.idle(camera);
     }
     renderer.render(scene, camera);
   });

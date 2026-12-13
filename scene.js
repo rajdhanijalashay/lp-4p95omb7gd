@@ -3,7 +3,7 @@
 // lines up with the print exactly, then the same scene comes alive.
 
 export const W = 1536, H = 1024;
-export const LOOP = 23;
+export const LOOP = 32;
 
 // ---------------------------------------------------------------- utilities
 function mulberry32(a) {
@@ -38,7 +38,8 @@ const C = {
 };
 const LIGHT = { x: -0.6, y: -0.8 }; // light comes from the upper-left (the sun)
 const SUN = { x: 300, y: 188, r: 56 };
-const PAD = 14; // horizontal padding on distortable layers
+const PAD = 180; // horizontal padding: room for wind distortion and for 3D parallax
+const SKY_TOP = 300; // extra sky painted above the frame, seen only in 3D
 
 // ---------------------------------------------------------------- landscape
 const RIDGES = [
@@ -62,18 +63,18 @@ function paintSky(ctx) {
   const rnd = mulberry32(11);
   const w = W + PAD * 2;
   ctx.save();
-  ctx.translate(PAD, 0);
+  ctx.translate(PAD, SKY_TOP);
   const g = ctx.createLinearGradient(0, 0, 0, 660);
   g.addColorStop(0, '#962914'); g.addColorStop(0.38, '#c2421d'); g.addColorStop(0.72, '#e0712e'); g.addColorStop(1, '#f3a85b');
-  ctx.fillStyle = g; ctx.fillRect(-PAD, 0, w, 660);
+  ctx.fillStyle = g; ctx.fillRect(-PAD, -SKY_TOP, w, 660 + SKY_TOP);
 
   let rg = ctx.createRadialGradient(SUN.x, SUN.y, 20, SUN.x, SUN.y, 360);
   rg.addColorStop(0, 'rgba(255,214,150,0.55)'); rg.addColorStop(1, 'rgba(255,214,150,0)');
-  ctx.fillStyle = rg; ctx.fillRect(-PAD, 0, w, 660);
+  ctx.fillStyle = rg; ctx.fillRect(-PAD, -SKY_TOP, w, 660 + SKY_TOP);
 
   // broad diagonal wind bands
   const th = -0.56, ux = Math.cos(th), uy = Math.sin(th), vx = -uy, vy = ux;
-  for (let s = -160, i = 0; s < 1500; i++) {
+  for (let s = -520, i = 0; s < 1700; i++) {
     const dw = 30 + rnd() * 34, lw = 14 + rnd() * 18, gap = 14 + rnd() * 28;
     const bands = [[s, dw, 'rgba(132,32,15,0.52)'], [s + dw + 6, lw, 'rgba(250,165,95,0.32)']];
     for (const [s0, bw, col] of bands) {
@@ -97,9 +98,9 @@ function paintSky(ctx) {
   // woven brush hatching (rich texture = strong tracking features)
   const cols = ['#76200f', '#a3321a', '#cf5528', '#ee8846', '#ffc17c'];
   const buckets = cols.map(() => [[], [], []]);
-  for (let k = 0; k < 13000; k++) {
-    const x = -PAD + rnd() * w, y = rnd() * 650;
-    const ci = Math.min(4, Math.floor(rnd() * rnd() * 5 + (y / 650) * 2.2));
+  for (let k = 0; k < 21000; k++) {
+    const x = -PAD + rnd() * w, y = -SKY_TOP + rnd() * (650 + SKY_TOP);
+    const ci = Math.min(4, Math.max(0, Math.floor(rnd() * rnd() * 5 + (y / 650) * 2.2)));
     buckets[ci][Math.floor(rnd() * 3)].push([x, y, 8 + rnd() * 26, th + (rnd() - 0.5) * 0.12, 0.8 + rnd() * 2]);
   }
   ctx.lineCap = 'round';
@@ -128,18 +129,20 @@ function paintSky(ctx) {
   for (const rr of [66, 78, 93]) { ctx.beginPath(); ctx.arc(SUN.x, SUN.y, rr, 0, TAU); ctx.stroke(); }
 
   // fine grain speckle
-  for (let k = 0; k < 26000; k++) {
+  for (let k = 0; k < 40000; k++) {
     ctx.fillStyle = rnd() < 0.5 ? 'rgba(90,20,6,0.16)' : 'rgba(255,214,160,0.16)';
-    ctx.fillRect(-PAD + rnd() * w, rnd() * 650, 1.3, 1.3);
+    ctx.fillRect(-PAD + rnd() * w, -SKY_TOP + rnd() * (650 + SKY_TOP), 1.3, 1.3);
   }
   ctx.restore();
 }
 
-function paintLand(ctx, crests) {
+function paintLand(ctxFor, crests) {
+  if (typeof ctxFor !== 'function') { const c0 = ctxFor; ctxFor = () => c0; }
   const rnd = mulberry32(23);
   const w = W + PAD * 2;
-  ctx.save(); ctx.translate(PAD, 0);
   RIDGES.forEach((r, ri) => {
+    const ctx = ctxFor(ri);
+    ctx.save(); ctx.translate(PAD, 0);
     const cf = crests[ri].fn;
     const pts = [];
     for (let x = -PAD - 8; x <= W + PAD + 8; x += 4) pts.push([x, cf(x)]);
@@ -201,8 +204,8 @@ function paintLand(ctx, crests) {
 
     if (ri === 1) { let bx = 1180, by = cf(1180); for (let x = 1120; x < 1330; x += 4) if (cf(x) < by) { by = cf(x); bx = x; } paintKhejri(ctx, bx + 40, cf(bx + 40) + 4, rnd); }
     if (ri === 3) paintForeground(ctx, rnd);
+    ctx.restore();
   });
-  ctx.restore();
 }
 
 function paintKhejri(ctx, x, y, rnd) {
@@ -297,8 +300,8 @@ function drawTuft(c, tf, sway) {
 
 // ---------------------------------------------------------------- the dancer rig
 const BASE = { x: 768, y: 622 };
-const DS = 1.28, GND = { x: 768, y: 908 }; // dancer scale about her ground point
-const toW = (q) => ({ x: GND.x + (q.x - GND.x) * DS, y: GND.y + (q.y - GND.y) * DS });
+export const DS = 1.28, GND = { x: 768, y: 908 }; // dancer scale about her ground point
+export const toW = (q) => ({ x: GND.x + (q.x - GND.x) * DS, y: GND.y + (q.y - GND.y) * DS });
 const UA = 98, FA = 90, TH = 130, SH = 128;
 const PI = Math.PI;
 
@@ -335,11 +338,18 @@ const CLIMAX = pose({
   ry: -8, brow: 1, aL: [-2.95, -1.03, PI, 0, 0.8], aR: [2.95, 1.03, PI, 0, 0.8],
   fL: [-12, 268], fR: [12, 268], faL: -0.22, faR: 0.22,
 });
+const STAR = pose({ ry: 8, brow: 0.8, aL: [-2.45, -0.05, -2.6, 0.6, 0], aR: [2.45, 0.05, 2.6, 0.6, 0], fL: [-122, 262], fR: [122, 262], faL: -1.3, faR: 1.3 });
+const PREP = pose({ ry: 74, brow: 0.5, aL: [-0.55, 0.25, 0.2, 0, 0], aR: [0.55, -0.25, -0.2, 0, 0], fL: [-44, 264], fR: [44, 264], faL: -1.05, faR: 1.05 });
+const LEAP = pose({ ry: -34, brow: 1, aL: [-2.35, -0.1, -2.55, 1, 0], aR: [2.35, 0.1, 2.55, 1, 0], fL: [-205, 175], fR: [205, 175], faL: -1.75, faR: 1.75 });
+const BOW = pose({ ry: 14, brow: 0.6 });
+const WAVE = pose({ brow: 0.8, head: 0.08, aR: [2.35, 0.55, PI - 0.15, 0.7, 0] });
 const KEYS = [
   [0, REST], [1.3, REST], [2.5, ARA], [6.5, ARA], [7.4, SWEEP_L], [8.2, SWEEP_L], [9.0, SWEEP_R], [9.8, SWEEP_R],
-  [10.5, ARA], [12.1, ARA], [13.0, NATA], [14.6, NATA], [15.4, ARA], [17.2, ARA], [18.3, CLIMAX], [20.4, CLIMAX],
-  [21.7, REST], [LOOP, REST],
+  [10.5, ARA], [12.1, ARA], [12.8, STAR], [16.3, STAR], [17.0, PREP], [17.5, PREP], [18.1, LEAP], [18.8, BOW], [20.0, BOW],
+  [20.8, WAVE], [22.8, WAVE], [23.4, PREP], [23.8, PREP], [24.4, LEAP], [25.0, ARA], [26.6, ARA], [27.4, CLIMAX], [29.6, CLIMAX],
+  [30.8, REST], [LOOP, REST],
 ];
+void NATA;
 const ANG = new Set(['hip', 'spine', 'head']);
 function lerpPose(a, b, t) {
   const o = {};
@@ -353,10 +363,24 @@ function lerpPose(a, b, t) {
 }
 const STAMPS = [];
 for (let i = 0; i < 8; i++) STAMPS.push([2.95 + i * 0.45, i % 2 ? 'R' : 'L', 1]);
-STAMPS.push([15.0, 'R', 1.1]);
-for (let i = 0; i < 5; i++) STAMPS.push([15.75 + i * 0.3, i % 2 ? 'L' : 'R', 0.8]);
-const BLINKS = [0.95, 5.3, 10.1, 14.9, 19.6, 22.2];
+for (let i = 0; i < 5; i++) STAMPS.push([25.2 + i * 0.28, i % 2 ? 'L' : 'R', 0.8]);
+const BLINKS = [0.95, 5.3, 10.1, 17.2, 22.4, 26.8, 31.0];
 const TURN = [10.55, 12.05];
+export const OUT_Z = 0.2; // how far she comes out of the painting (painting widths)
+
+// where the whole figure is on the stage: cartwheels, leaps out of the painting and back
+export function stage(t) {
+  t = ((t % LOOP) + LOOP) % LOOP;
+  const c1 = ease(smooth(13.0, 14.4, t)), c2 = ease(smooth(14.8, 16.2, t));
+  const rot = -TAU * c1 + TAU * c2;
+  let lift = 62 * Math.abs(Math.sin(rot));
+  const uo = clamp((t - 17.55) / 1.25, 0, 1), ub = clamp((t - 23.75) / 1.25, 0, 1);
+  lift += Math.sin(PI * uo) * 200 + Math.sin(PI * ub) * 200;
+  const z = OUT_Z * (ease(uo) - ease(ub));
+  // forward somersault toward the viewer on the way out, back-flip on the way in
+  const flip = TAU * ease(clamp((uo - 0.1) / 0.8, 0, 1)) - TAU * ease(clamp((ub - 0.1) / 0.8, 0, 1));
+  return { dx: 330 * (c1 - c2), lift, rot, z, flip, out: z / OUT_Z };
+}
 
 function liftAt(t, foot) {
   let h = 0;
@@ -379,7 +403,7 @@ export function choreo(t) {
   p.fL = [p.fL[0], p.fL[1] - lL]; p.fR = [p.fR[0], p.fR[1] - lR];
   p.ry += (lL + lR) * 0.06;
   // attami: sideways head slide on the beat, eyes following
-  const tat = smooth(2.6, 3.0, t) * (1 - smooth(6.3, 6.6, t)) + smooth(15.5, 15.8, t) * (1 - smooth(17.0, 17.3, t)) * 0.8;
+  const tat = smooth(2.6, 3.0, t) * (1 - smooth(6.3, 6.6, t)) + smooth(25.0, 25.2, t) * (1 - smooth(26.4, 26.6, t)) * 0.8;
   p.slide += 7 * Math.sin(TAU * (t - 2.95) / 0.9) * tat;
   p.eye += 0.9 * Math.sin(TAU * (t - 2.95) / 0.9) * tat;
   p.head += 0.05 * Math.sin(TAU * (t - 2.95) / 0.9) * tat;
@@ -397,6 +421,12 @@ export function choreo(t) {
   const tu = smooth(TURN[0], TURN[1], t);
   p.turn = ease(tu) * TAU;
   p.spin = Math.sin(PI * tu); // 0..1..0 speed envelope
+  // bow (nod) out in front of the viewer, then a wave
+  const bw = smooth(18.8, 19.0, t) * (1 - smooth(19.8, 20.0, t));
+  p.ry += 12 * Math.sin(PI * clamp((t - 18.8) / 1.2, 0, 1)) * bw;
+  const wv = smooth(20.6, 21.0, t) * (1 - smooth(22.6, 22.9, t));
+  p.aR[1] += 0.45 * Math.sin(t * 9) * wv; p.aR[2] += 0.3 * Math.sin(t * 9) * wv;
+  p.lookW = smooth(18.2, 18.9, t) * (1 - smooth(23.3, 23.8, t)) + 0.6 * smooth(30.6, 31.2, t);
   p.lifts = [lL, lR];
   return p;
 }
@@ -528,7 +558,7 @@ function drawLeg(c, L) {
   band(c, L.k, L.a, 0.86, 11, C.goldL, 1);
 }
 
-function skirtPath(J, flare) {
+export function skirtPath(J, flare) {
   const { legL, legR, T } = J;
   const wL = T(-27, -50), wR = T(27, -50), hL = T(-47, 6), hR = T(47, 6);
   const u = 0.62;
@@ -682,7 +712,7 @@ function drawNecklace(c, J, sparks) {
   sparks.push([pel.x + Math.sin(p.spine) * 126, pel.y - Math.cos(p.spine) * 126]);
 }
 
-function drawHeadFront(c, J, sparks, earSwing) {
+export function drawHeadFront(c, J, sparks, earSwing) {
   const { hc, headAng, p } = J;
   c.save(); c.translate(hc.x, hc.y); c.rotate(headAng);
   // hair mass and jasmine garland around the bun
@@ -820,14 +850,14 @@ function drawDancer(c, J, opts, sparks) {
 }
 
 // ---------------------------------------------------------------- the scene
-export function createScene(canvas, { scale = 1 } = {}) {
+export function createScene(canvas, { scale = 1, layered = false } = {}) {
   const S = scale;
   canvas.width = Math.round(W * S); canvas.height = Math.round(H * S);
   const ctx = canvas.getContext('2d');
 
   const crests = RIDGES.map((r, i) => ({ r, fn: crestFn(r, 101 + i * 17) }));
   const SKY_H = 660;
-  const sky = mk((W + PAD * 2) * S, SKY_H * S);
+  const sky = mk((W + PAD * 2) * S, (SKY_H + SKY_TOP) * S);
   { const c = sky.getContext('2d'); c.scale(S, S); paintSky(c); }
   const land = mk((W + PAD * 2) * S, H * S);
   { const c = land.getContext('2d'); c.scale(S, S); paintLand(c, crests); }
@@ -836,6 +866,18 @@ export function createScene(canvas, { scale = 1 } = {}) {
   const silS = 0.25;
   const sil = mk(W * silS, H * silS);
   const silC = sil.getContext('2d');
+
+  // ---- 3D mode: separate depth layers + an fx layer + a cut-out dancer card
+  const BOX = { w: 800, h: 1040, ox: 768 - 400, oy: 542 - 560 }; // dancer card, pivot at her pelvis (768,542)
+  let ridgeLayers = null, fx = null, fxC = null, card = null, cardC = null;
+  if (layered) {
+    ridgeLayers = RIDGES.map(() => mk((W + PAD * 2) * S, H * S));
+    const cs = ridgeLayers.map((cv) => { const c = cv.getContext('2d'); c.scale(S, S); return c; });
+    paintLand((ri) => cs[ri], crests);
+    fx = mk(W * S, H * S); fxC = fx.getContext('2d');
+    card = mk(BOX.w * S, BOX.h * S); cardC = card.getContext('2d');
+  }
+  let pokeT = -99;
 
   const shrubs = [makeShrub(5, 150, 948, 1.25), makeShrub(9, 1390, 930, 1.05), makeShrub(13, 1046, 792, 0.55), makeShrub(17, 470, 812, 0.6)];
   const tufts = [makeTuft(3, 300, 990, 1.2), makeTuft(4, 1240, 1000, 1.3), makeTuft(6, 560, 960, 0.9), makeTuft(8, 1010, 975, 1)];
@@ -851,7 +893,7 @@ export function createScene(canvas, { scale = 1 } = {}) {
 
   function env(t) { return smooth(0.2, 1.6, t) * (1 - smooth(LOOP - 1.4, LOOP, t)); }
   function windAt(t) {
-    return env(t) * (0.45 + 0.25 * Math.sin(t * 0.7) + 0.6 * (smooth(16.8, 18.0, t) - smooth(20.0, 21.5, t)));
+    return env(t) * (0.45 + 0.25 * Math.sin(t * 0.7) + 0.6 * (smooth(26.8, 28.0, t) - smooth(29.6, 31.0, t)));
   }
 
   function spawnDust(x, y, n, power) {
@@ -873,8 +915,9 @@ export function createScene(canvas, { scale = 1 } = {}) {
         emit('stamp', { foot: f, power: s });
       }
       if (lastT < TURN[0] && t >= TURN[0]) emit('turn');
-      if (lastT < 12.3 && t >= 12.3) { const A = toW(J.legR.a); spawnDust(A.x - 60, GND.y, 30, 0.8); emit('kick'); }
-      if (lastT < 17.3 && t >= 17.3) emit('climax');
+      for (const [tt, ev] of [[13.0, 'turn'], [14.8, 'turn'], [17.6, 'kick'], [23.8, 'kick']]) if (lastT < tt && t >= tt) emit(ev);
+      for (const tt of [16.25, 18.8, 25.0]) if (lastT < tt && t >= tt) { const st = stage(t); if (st.z < 0.05) spawnDust(768 + st.dx, GND.y, 40, 1); emit('stamp', { power: 1.2 }); }
+      if (lastT < 27.3 && t >= 27.3) emit('climax');
       if (lastT < 0.15 && t >= 0.15) emit('awake');
     }
     lastT = t;
@@ -889,7 +932,7 @@ export function createScene(canvas, { scale = 1 } = {}) {
     const m = wind * 9 * dt;
     if (Math.random() < m) parts.push({ k: 'ribbon', x: -120, y: 860 + Math.random() * 150, vx: 260 + Math.random() * 200, vy: 0, life: 0, max: 4.5, r: 80 + Math.random() * 120, ph: Math.random() * 9 });
     // vortex at the climax
-    const vort = smooth(17.4, 18.2, t) * (1 - smooth(20.2, 21.4, t));
+    const vort = smooth(27.4, 28.2, t) * (1 - smooth(29.4, 30.4, t));
     if (vort > 0.01) for (let i = 0; i < vort * 220 * dt; i++)
       parts.push({ k: 'vort', a: Math.random() * TAU, rad: 30 + Math.random() * 40, h: 0, life: 0, max: 2.2 + Math.random() * 1.4, r: 1 + Math.random() * 2, sp: 2.5 + Math.random() * 2.5 });
     // spin ring of sand while turning
@@ -912,7 +955,7 @@ export function createScene(canvas, { scale = 1 } = {}) {
     for (let y = y0; y < y1; y += rows) {
       const h = Math.min(rows, y1 - y);
       const dx = dxFn(y);
-      ctx.drawImage(src, (PAD - dx) * S, y * S, W * S, h * S, 0, y, W, h);
+      ctx.drawImage(src, (PAD - dx) * S, (y + (src === sky ? SKY_TOP : 0)) * S, W * S, h * S, 0, y, W, h);
     }
   }
 
@@ -928,11 +971,11 @@ export function createScene(canvas, { scale = 1 } = {}) {
 
     // sky with heat / wind ripple
     const amp = 4.5 * e * (0.6 + wind * 0.6);
-    if (amp < 0.02) c.drawImage(sky, PAD * S, 0, W * S, SKY_H * S, 0, 0, W, SKY_H);
+    if (amp < 0.02) c.drawImage(sky, PAD * S, SKY_TOP * S, W * S, SKY_H * S, 0, 0, W, SKY_H);
     else drawLayerRows(sky, 0, SKY_H, 4, (y) => amp * Math.sin(y * 0.034 + t * 1.6) + amp * 0.45 * Math.sin(y * 0.11 - t * 2.7));
 
     // sun breathing and rays
-    const flare = smooth(17.6, 18.6, t) * (1 - smooth(20.0, 21.6, t));
+    const flare = smooth(27.6, 28.6, t) * (1 - smooth(29.4, 30.8, t));
     const rays = still ? 0 : e * (0.25 + 0.75 * flare);
     if (rays > 0.01) {
       c.save(); c.globalCompositeOperation = 'lighter';
@@ -1073,8 +1116,112 @@ export function createScene(canvas, { scale = 1 } = {}) {
     c.drawImage(grain, 0, 0, W, H);
   }
 
+
+  function drawShadow(c, J, alpha, dx) {
+    if (alpha < 0.01) return;
+    silC.setTransform(silS, 0, 0, silS, 0, 0);
+    silC.globalCompositeOperation = 'source-over';
+    silC.clearRect(0, 0, W, H);
+    drawDancer(silC, J, { breath: 0, earSwing: 0 }, []);
+    silC.globalCompositeOperation = 'source-in';
+    silC.fillStyle = '#3a1004'; silC.fillRect(0, 0, W, H);
+    const Gy = GND.y, px = toW(J.pel).x + dx;
+    c.save();
+    c.globalAlpha = 0.34 * alpha; c.globalCompositeOperation = 'multiply';
+    c.translate(px, Gy); c.transform(1, 0, -0.95, -0.24, 0, 0); c.translate(-px, -Gy);
+    c.drawImage(sil, dx, 0, W, H);
+    c.restore();
+    for (const L of [J.legL, J.legR]) {
+      const A = toW(L.a);
+      const lift = clamp((Gy - 6 - (A.y + 28)) / 50, 0, 1);
+      c.fillStyle = `rgba(70,20,4,${0.32 * (1 - lift) * alpha})`;
+      c.beginPath(); c.ellipse(A.x + 8 + dx, Gy - 4, 30 * (1 - lift * 0.5), 7, 0, 0, TAU); c.fill();
+    }
+  }
+
+  // 3D render: fills the fx layer and the dancer card; the app places them in depth.
+  function render3d(t, dt = 1 / 60, { look = 0, staticBg = false } = {}) {
+    const p = choreo(t);
+    const st = stage(t);
+    p.eye = lerp(p.eye, clamp(look, -1.2, 1.2), p.lookW);
+    p.head += clamp(look, -1, 1) * 0.1 * p.lookW;
+    const pu = (t - pokeT) / 1.2;
+    if (pu >= 0 && pu < 1) { p.turn += ease(pu) * TAU; p.spin = Math.max(p.spin, Math.sin(PI * pu)); p.lookW = 1; }
+    const J = solve(p);
+    step(t, Math.min(dt, 0.1), J);
+    const e = env(t), wind = staticBg ? 0 : windAt(t);
+    if (staticBg) parts = parts.filter((q) => q.k !== 'drift' && q.k !== 'ribbon');
+    const c = fxC;
+    c.setTransform(S, 0, 0, S, 0, 0); c.clearRect(0, 0, W, H);
+    c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+    // birds
+    c.strokeStyle = '#4a170a'; c.lineCap = 'round';
+    for (const [ph, orb, sz, sp] of birds) {
+      const tb = staticBg ? 0 : t;
+      const a = ph + (tb / LOOP) * TAU * orb;
+      const bx = 1120 + Math.cos(a) * 120 * sz, by = 230 + Math.sin(a) * 34 * sz;
+      const fl = Math.sin(tb * 7 * sp + ph * 3), w = 11 * sz;
+      c.lineWidth = 1.8 * sz;
+      c.beginPath(); c.moveTo(bx - w, by - 4 * fl * sz); c.quadraticCurveTo(bx - w * 0.4, by - 5 * sz, bx, by); c.quadraticCurveTo(bx + w * 0.4, by - 5 * sz, bx + w, by - 4 * fl * sz); c.stroke();
+    }
+    for (const f of prints) {
+      const a = (1 - smooth(4, 7, t - f.born)) * 0.32;
+      c.fillStyle = `rgba(110,40,12,${a})`; c.beginPath(); c.ellipse(f.x, f.y, 13, 5, f.a * 0.25, 0, TAU); c.fill();
+    }
+    drawShadow(c, J, (1 - clamp(st.z / 0.06, 0, 1)) * (1 - clamp(Math.abs(Math.sin(st.rot / 2)) * 2.5, 0, 1)) * (1 - clamp(st.lift / 120, 0, 1)), st.dx);
+    c.lineCap = 'round';
+    for (const q of parts) if (q.k === 'drift') {
+      const a = Math.sin(PI * q.life / q.max) * 0.55;
+      c.strokeStyle = `rgba(255,222,170,${a})`; c.lineWidth = q.r;
+      c.beginPath(); c.moveTo(q.x, q.y); c.lineTo(q.x - q.vx * 0.07, q.y - q.vy * 0.07); c.stroke();
+    }
+    const sway = wind * (Math.sin(t * 2.4) * 0.7 + Math.sin(t * 5.3) * 0.3);
+    for (const sh of shrubs) drawShrub(c, sh, sway, t);
+    for (const tf of tufts) drawTuft(c, tf, sway);
+    const vortex = (cc, front) => {
+      for (const q of parts) if (q.k === 'vort') {
+        const sn = Math.sin(q.a);
+        if ((sn > 0) !== front) continue;
+        const x = toW(J.pel).x + Math.cos(q.a) * q.rad * DS, y = GND.y - q.h * DS + sn * q.rad * 0.22;
+        cc.fillStyle = `rgba(255,214,160,${Math.sin(PI * q.life / q.max) * (front ? 0.75 : 0.45)})`; cc.fillRect(x, y, q.r * 2.2, q.r);
+      }
+    };
+    vortex(c, false);
+    for (const q of parts) if (q.k === 'dust') {
+      c.fillStyle = `rgba(246,196,138,${(1 - q.life / q.max) * 0.42})`; c.beginPath(); c.arc(q.x, q.y, q.r, 0, TAU); c.fill();
+    }
+    for (const q of parts) if (q.k === 'ribbon') {
+      c.strokeStyle = `rgba(255,226,180,${Math.sin(PI * q.life / q.max) * 0.16})`; c.lineWidth = 2;
+      for (let k = 0; k < 3; k++) {
+        c.beginPath();
+        for (let s2 = 0; s2 <= 10; s2++) { const x = q.x - s2 * q.r / 10, y = q.y + k * 5 + 4 * Math.sin(s2 * 0.8 + q.ph + t * 4); s2 ? c.lineTo(x, y) : c.moveTo(x, y); }
+        c.stroke();
+      }
+    }
+    // the dancer card
+    const d = cardC;
+    d.setTransform(S, 0, 0, S, 0, 0); d.clearRect(0, 0, BOX.w, BOX.h);
+    d.translate(-BOX.ox, -BOX.oy);
+    const sparks = [];
+    drawDancer(d, J, { breath: Math.sin(t * 2.3) * 1.2, earSwing: -p.head * 0.9 + 0.25 * Math.sin(t * 6) * (p.lifts[0] + p.lifts[1] + p.spin * 40) / 40 }, sparks);
+    vortex(d, true);
+    d.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < sparks.length; i++) {
+      const g = Math.pow(Math.max(0, Math.sin(t * 2.1 + i * 2.39)), 24) * e;
+      if (g < 0.05) continue;
+      const [x, y] = sparks[i], r = 9 * g;
+      d.strokeStyle = `rgba(255,240,200,${g})`; d.lineWidth = 1.2;
+      d.beginPath(); d.moveTo(x - r, y); d.lineTo(x + r, y); d.moveTo(x, y - r); d.lineTo(x, y + r); d.stroke();
+    }
+    d.globalCompositeOperation = 'source-over';
+    const flare = smooth(27.6, 28.6, t) * (1 - smooth(29.4, 30.8, t));
+    return { stage: st, flare, env: e, J, p };
+  }
+
   return {
-    canvas, render, reset, W, H, LOOP,
+    canvas, render, reset, W, H, LOOP, render3d, BOX, PAD, SKY_H, SKY_TOP,
+    get sky() { return sky; }, get ridges() { return ridgeLayers; }, get fx() { return fx; }, get card() { return card; },
+    poke(t) { pokeT = t; emit('turn'); emit('stamp', { power: 0.6 }); },
     on: (f) => listeners.push(f),
   };
 }
