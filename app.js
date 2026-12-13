@@ -106,7 +106,8 @@ async function start() {
   } catch (e) {
     try { mindar.stop(); } catch {}
     $('ar').innerHTML = '';
-    return fail('Camera could not start. Allow camera access for this page, then tap Try again. (' + (e && e.message || e) + ')');
+    const why = e && (e.message || e.name);
+    return fail('Camera could not start. Allow camera access for this page, then tap Try again.' + (why ? ' (' + why + ')' : ''));
   }
   $('intro').style.display = 'none';
   $('hint').style.display = 'block';
